@@ -1,0 +1,1006 @@
+﻿@page "/revalidacao"
+@using System.IO
+@inject IJSRuntime JS
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization;
+@using OfficeOpenXml
+@inject IRevalidacaoService RevalidacaoService
+@inject IProcessamentoService ProcessamentoService
+@inject UserService userService;
+@using Pages.ViewModel
+@using Microsoft.AspNetCore.Components.Forms
+@using Restituicao.Model
+
+<h3 class="mb-4">Revalidação de Propostas</h3>
+
+<style>
+    .modal-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background-color: rgba(0, 0, 0, 0.4);
+        z-index: 1040;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .modal-overlay .modal-dialog {
+        margin: 0;
+        max-height: 90vh;
+    }
+    .modal-overlay .modal-content {
+        box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+        border: none;
+        border-radius: 8px;
+    }
+    .modal-overlay .modal-header {
+        background: linear-gradient(135deg, #e8f0fe 0%, #f3e8ff 100%);
+        color: #2c3e50;
+        border-bottom: 1px solid #d0d7e0;
+        border-radius: 8px 8px 0 0;
+        padding: 1rem 1.25rem;
+    }
+    .modal-overlay .modal-header .modal-title {
+        font-weight: 600;
+        color: #1a237e;
+    }
+    .modal-overlay .modal-header .btn-close {
+        filter: none;
+        opacity: 0.6;
+    }
+    .modal-overlay .modal-header .btn-close:hover {
+        opacity: 1;
+    }
+    .modal-overlay .modal-body {
+        background-color: #ffffff;
+        padding: 1.25rem;
+    }
+    .modal-overlay .modal-footer {
+        background-color: #f8f9fa;
+        border-top: 1px solid #e9ecef;
+        border-radius: 0 0 8px 8px;
+        padding: 0.75rem 1.25rem;
+    }
+</style>
+
+@* Modal de Confirmação *@
+@if (ShowConfirmModal)
+{
+    <div class="modal-overlay" @onclick="() => ShowConfirmModal = false">
+        <div class="modal-dialog" @onclick:stopPropagation="true">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Confirmação</h5>
+                    <button type="button" class="close" @onclick="() => ShowConfirmModal = false">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <p>@MensagemConfirmacao</p>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="() => ShowConfirmModal = false">Cancelar</button>
+                    <button class="btn btn-danger" @onclick="ConfirmarAcao">Confirmar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Modal de Cadastro/Edição *@
+@if (ShowFormModal)
+{
+    <div class="modal-overlay">
+        <div class="modal-dialog modal-lg" @onclick:stopPropagation="true">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">@(Editando ? "Editar Revalidação" : "Nova Revalidação")</h5>
+                    <button type="button" class="close" @onclick="FecharFormModal">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <EditForm Model="@FormModel" OnValidSubmit="SalvarRegistro">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary class="text-danger mb-3" />
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">CPF <span class="text-danger">*</span></label>
+                                <InputText class="form-control" @bind-Value="FormModel.CPf" />
+                                <ValidationMessage For="@(() => FormModel.CPf)" class="text-danger" />
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Número da Proposta</label>
+                                <div class="input-group">
+                                    <InputText class="form-control" @bind-Value="FormModel.NumeroProposta" placeholder="Digite o número da proposta" />
+                                    <button class="btn btn-outline-info" @onclick="ConsultarPropostaWebScraping" type="button" title="Consultar proposta via WebScraping" disabled="@WebScrapingExecutando">
+                                        <i class="bi bi-globe"></i> @(WebScrapingExecutando ? "..." : "WebScraping")
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Produto <span class="text-danger">*</span></label>
+                                <InputText class="form-control" @bind-Value="FormModel.Produto" />
+                                <ValidationMessage For="@(() => FormModel.Produto)" class="text-danger" />
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Garantia <span class="text-danger">*</span></label>
+                                <InputText class="form-control" @bind-Value="FormModel.Garantia" />
+                                <ValidationMessage For="@(() => FormModel.Garantia)" class="text-danger" />
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label">% Garantia <span class="text-danger">*</span></label>
+                                <InputNumber class="form-control" @bind-Value="FormModel.PercentualGarantia" />
+                                <ValidationMessage For="@(() => FormModel.PercentualGarantia)" class="text-danger" />
+                            </div>
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label">Vigência Início</label>
+                                <InputDate class="form-control" @bind-Value="FormModel.DataVigenciaInicio" />
+                            </div>
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label">Vigência Fim</label>
+                                <InputDate class="form-control" @bind-Value="FormModel.DataVigenciaFim" />
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-12 mb-3">
+                                <label class="form-label">Observação</label>
+                                <InputTextArea class="form-control" @bind-Value="FormModel.Observacao" rows="3" />
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" @onclick="FecharFormModal">Cancelar</button>
+                            <button type="submit" class="btn btn-primary">
+                                @(Editando ? "Atualizar" : "Salvar")
+                            </button>
+                        </div>
+                    </EditForm>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Modal de Detalhes *@
+@if (ShowDetailModal && DetalheSelecionado != null)
+{
+    <div class="modal-overlay" @onclick="() => ShowDetailModal = false">
+        <div class="modal-dialog modal-lg" @onclick:stopPropagation="true">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Detalhes do Registro</h5>
+                    <button type="button" class="close" @onclick="() => ShowDetailModal = false">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <div class="row">
+                        <div class="col-md-6 mb-2"><strong>ID:</strong> @DetalheSelecionado.Id</div>
+                        <div class="col-md-6 mb-2"><strong>CPF:</strong> @DetalheSelecionado.CPf</div>
+                        <div class="col-md-6 mb-2"><strong>Proposta:</strong> @DetalheSelecionado.NumeroProposta</div>
+                        <div class="col-md-6 mb-2"><strong>Produto:</strong> @DetalheSelecionado.Produto</div>
+                        <div class="col-md-6 mb-2"><strong>Garantia:</strong> @DetalheSelecionado.Garantia</div>
+                        <div class="col-md-6 mb-2"><strong>% Garantia:</strong> @DetalheSelecionado.PercentualGarantia</div>
+                        <div class="col-md-6 mb-2"><strong>Vigência:</strong> @DetalheSelecionado.DataVigenciaInicio.ToString("dd/MM/yyyy") a @DetalheSelecionado.DataVigenciaFim.ToString("dd/MM/yyyy")</div>
+                        <div class="col-md-6 mb-2"><strong>Status:</strong> <span class="badge @ObterBadgeStatus(DetalheSelecionado.Status)">@DetalheSelecionado.Status</span></div>
+                        <div class="col-md-6 mb-2"><strong>Cadastro:</strong> @DetalheSelecionado.DataCadastro.ToString("dd/MM/yyyy HH:mm")</div>
+                        <div class="col-md-6 mb-2"><strong>Alteração:</strong> @DetalheSelecionado.DataAlteracao?.ToString("dd/MM/yyyy HH:mm")</div>
+                        <div class="col-md-12 mb-2"><strong>Observação:</strong> @DetalheSelecionado.Observacao</div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" @onclick="() => ShowDetailModal = false">Fechar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Modal de WebScraping *@
+@if (ShowWebScrapingModal)
+{
+    <div class="modal-overlay">
+        <div class="modal-dialog modal-xl" style="max-width: 90%;" @onclick:stopPropagation="true">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">WebScraping - Proposta: @WebScrapingProposta</h5>
+                    <button type="button" class="close" @onclick="FecharWebScrapingModal">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body">
+                    <div class="row mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label">Usuário</label>
+                            <input type="text" class="form-control" @bind="WebScrapingUsuario" placeholder="Usuário" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Senha</label>
+                            <input type="password" class="form-control" @bind="WebScrapingSenha" placeholder="Senha" />
+                        </div>
+                        <div class="col-md-4 d-flex align-items-end">
+                            <button class="btn btn-primary me-2" @onclick="IniciarWebScraping" disabled="@WebScrapingExecutando">
+                                <i class="bi bi-search"></i> @(WebScrapingExecutando ? "Executando..." : "Consultar")
+                            </button>
+                            <button class="btn btn-secondary" @onclick="FecharWebScrapingModal">Fechar</button>
+                        </div>
+                    </div>
+
+                    @* Log do WebScraping *@
+                    <div class="mb-3">
+                        <label class="form-label">Log da Automação:</label>
+                        <pre class="bg-dark text-light p-3 rounded" style="max-height: 200px; overflow-y: auto; font-size: 12px;">@WebScrapingLog</pre>
+                    </div>
+
+                    @* Resultado do WebScraping *@
+                    @if (!string.IsNullOrEmpty(WebScrapingResultado))
+                    {
+                        <div class="mb-3">
+                            <label class="form-label">Resultado:</label>
+                            <pre class="bg-light p-3 rounded" style="max-height: 300px; overflow-y: auto; font-size: 12px;">@WebScrapingResultado</pre>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Barra de Ações *@
+<div class="mb-4 p-3 bg-light rounded shadow-sm">
+    <div class="row align-items-center">
+        <div class="col-md-6">
+            <div class="input-group">
+                <input type="text" class="form-control" placeholder="Pesquisar por CPF, Proposta, Produto ou Status..."
+                       @bind="TermoPesquisa"
+                       @onkeypress="HandleKeyPress" />
+                <button class="btn btn-outline-secondary" @onclick="Pesquisar">
+                    <i class="bi bi-search"></i> Pesquisar
+                </button>
+            </div>
+        </div>
+        <div class="col-md-6 d-flex justify-content-end gap-2">
+            <button class="btn btn-success" @onclick="AbrirFormNovo">
+                <i class="bi bi-plus-circle"></i> Novo
+            </button>
+            <button class="btn btn-danger" @onclick="() => ConfirmarExclusaoEmLote()" disabled="@(!ListaSelecionados.Any())">
+                <i class="bi bi-trash"></i> Excluir Selecionados (@ListaSelecionados.Count)
+            </button>
+            <button class="btn btn-info" @onclick="CarregarDados">
+                <i class="bi bi-arrow-clockwise"></i> Atualizar
+            </button>
+        </div>
+    </div>
+</div>
+
+@* Grid de Registros *@
+@if (Carregando)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Carregando...</span>
+        </div>
+        <p class="mt-2">Carregando dados...</p>
+    </div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-striped table-hover table-bordered">
+            <thead class="table-dark">
+                <tr>
+                    <th style="width: 40px;">
+                        <input type="checkbox" @bind="SelecionarTodos" @bind:after="AlternarSelecaoTodos" />
+                    </th>
+                    <th>ID</th>
+                    <th>CPF</th>
+                    <th>Nº Proposta</th>
+                    <th>Produto</th>
+                    <th>Garantia</th>
+                    <th>% Garantia</th>
+                    <th>Vigência</th>
+                    <th>Status</th>
+                    <th>Cadastro</th>
+                    <th style="width: 200px;">Ações</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (ListaRevalidacao.Any())
+                {
+                    @foreach (var item in ListaRevalidacao)
+                    {
+                        <tr class="@(ListaSelecionados.Contains(item.Id) ? "table-active" : "")">
+                            <td>
+                                <input type="checkbox"
+                                       checked="@ListaSelecionados.Contains(item.Id)"
+                                       @onchange="e => AlternarSelecao(item.Id, (bool)e.Value!)" />
+                            </td>
+                            <td>@item.Id</td>
+                            <td>@item.CPf</td>
+                            <td>
+                                <a href="javascript:void(0)" class="text-decoration-none fw-bold"
+                                   @onclick="() => AbrirWebScraping(item.NumeroProposta)"
+                                   title="Clique para consultar esta proposta">
+                                    @item.NumeroProposta
+                                </a>
+                            </td>
+                            <td>@item.Produto</td>
+                            <td>@item.Garantia</td>
+                            <td>@item.PercentualGarantia?.ToString("P1")</td>
+                            <td>@item.DataVigenciaInicio.ToString("dd/MM/yy") - @item.DataVigenciaFim.ToString("dd/MM/yy")</td>
+                            <td>
+                                <span class="badge @ObterBadgeStatus(item.Status)">@item.Status</span>
+                            </td>
+                            <td>@item.DataCadastro.ToString("dd/MM/yyyy")</td>
+                            <td>
+                                <div class="btn-group btn-group-sm">
+                                    <button class="btn btn-outline-primary" @onclick="() => AbrirDetalhe(item)" title="Detalhes">
+                                        <i class="bi bi-eye"></i>
+                                    </button>
+                                    <button class="btn btn-outline-warning" @onclick="() => AbrirFormEdicao(item)" title="Editar">
+                                        <i class="bi bi-pencil"></i>
+                                    </button>
+                                    <button class="btn btn-outline-danger" @onclick="() => ConfirmarExclusao(item.Id)" title="Excluir">
+                                        <i class="bi bi-trash"></i>
+                                    </button>                                    
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                }
+                else
+                {
+                    <tr>
+                        <td colspan="11" class="text-center py-4 text-muted">
+                            Nenhum registro encontrado.
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    @* Paginação *@
+    <nav>
+        <ul class="pagination pagination-sm justify-content-center">
+            <li class="page-item @(PaginaAtual == 1 ? "disabled" : "")">
+                <a class="page-link" href="javascript:void(0)" @onclick="() => MudarPagina(PaginaAtual - 1)">Anterior</a>
+            </li>
+            @for (int i = 1; i <= TotalPaginas; i++)
+            {
+                <li class="page-item @(i == PaginaAtual ? "active" : "")">
+                    <a class="page-link" href="javascript:void(0)" @onclick="() => MudarPagina(i)">@i</a>
+                </li>
+            }
+            <li class="page-item @(PaginaAtual == TotalPaginas ? "disabled" : "")">
+                <a class="page-link" href="javascript:void(0)" @onclick="() => MudarPagina(PaginaAtual + 1)">Próximo</a>
+            </li>
+        </ul>
+    </nav>
+
+    <div class="text-muted small">
+        Total: @TotalRegistros registros | Página @PaginaAtual de @TotalPaginas
+        | Exibindo @ListaRevalidacao.Count registros
+    </div>
+}
+
+@* Terminal MainFrame *@
+@if (IsVisibleModalMainFrame)
+{
+    <div class="modal-overlay" @onclick="CloseModal">
+        <div class="modal-dialog-mf" @onclick:stopPropagation="true">
+            <div class="modal-content mainframe-window">
+                @*Header *@
+                <div class="modal-header mainframe-header">
+                    <h5 class="modal-title">MainFrame</h5>
+                    <button type="button" class="close" @onclick="CloseModal">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+
+                @*Body*@
+                <div class="modal-body mainframe-body">
+                    <pre class="terminal-output">
+                    </pre>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+
+@code {
+    private const int TamanhoPagina = 20;
+
+    private List<RevalidacaoModel> ListaRevalidacao { get; set; } = new();
+    private List<RevalidacaoModel> ListaOriginal { get; set; } = new();
+    private HashSet<long> ListaSelecionados { get; set; } = new();
+    private bool SelecionarTodos { get; set; }
+
+    private string TermoPesquisa { get; set; } = "";
+    private int PaginaAtual { get; set; } = 1;
+    private int TotalPaginas { get; set; } = 1;
+    private int TotalRegistros { get; set; }
+    private bool Carregando { get; set; }
+
+    // Modal de confirmação
+    private bool ShowConfirmModal { get; set; }
+    private string MensagemConfirmacao { get; set; } = "";
+    private Func<Task>? AcaoConfirmacao { get; set; }
+
+    // Modal de formulário
+    private bool ShowFormModal { get; set; }
+    private bool Editando { get; set; }
+    private RevalidacaoModel FormModel { get; set; } = new();
+    private long? EditandoId { get; set; }
+
+    // Modal de detalhes
+    private bool ShowDetailModal { get; set; }
+    private RevalidacaoModel? DetalheSelecionado { get; set; }
+
+    // Modal de WebScraping
+    private bool ShowWebScrapingModal { get; set; }
+    private string WebScrapingProposta { get; set; } = "";
+    private string WebScrapingUsuario { get; set; } = "";
+    private string WebScrapingSenha { get; set; } = "";
+    private string WebScrapingLog { get; set; } = "";
+    private string WebScrapingResultado { get; set; } = "";
+    private bool WebScrapingExecutando { get; set; }
+
+    // MainFrame
+    private bool IsVisibleModalMainFrame = false;
+    private bool IsVisibleModalImportacao = false;
+    private IBrowserFile selectedFile;
+    private string resultadoImportacao = "Iniciando a importação";
+    private bool ProcessandoArquivo { get; set; } = false;
+    private bool Importando { get; set; } = false;
+    private int TotalRegistrosImportacao { get; set; }
+    private int RegistrosOK { get; set; }
+    private decimal? TotalImportado { get; set; }
+    private int RegistrosComErro { get; set; }
+    private int RegistrosPendentesParaProcessamento { get; set; }
+    private int RegistrosProntoParaPagamento { get; set; }
+    private int RegistrosAguardandoPagamento { get; set; }
+    private int RegistrosAguardandoAprovacao { get; set; }
+    public int Convenio { get; set; }
+
+    #region Ciclo de Vida
+
+    protected override async Task OnInitializedAsync()
+    {
+        await CarregarDados();
+    }
+
+    #endregion
+
+    #region CRUD - Carregar / Pesquisar
+
+    private async Task CarregarDados()
+    {
+        Carregando = true;
+        StateHasChanged();
+
+        try
+        {
+            ListaOriginal = await RevalidacaoService.ObterTodos();
+            AplicarPaginacaoEFiltro();
+        }
+        catch (Exception ex)
+        {
+            MensagemConfirmacao = $"Erro ao carregar dados: {ex.Message}";
+            ShowConfirmModal = true;
+        }
+        finally
+        {
+            Carregando = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task Pesquisar()
+    {
+        PaginaAtual = 1;
+        Carregando = true;
+        StateHasChanged();
+
+        try
+        {
+            if (string.IsNullOrWhiteSpace(TermoPesquisa))
+            {
+                ListaOriginal = await RevalidacaoService.ObterTodos();
+            }
+            else
+            {
+                ListaOriginal = await RevalidacaoService.Pesquisar(TermoPesquisa.Trim());
+            }
+            AplicarPaginacaoEFiltro();
+        }
+        catch (Exception ex)
+        {
+            MensagemConfirmacao = $"Erro na pesquisa: {ex.Message}";
+            ShowConfirmModal = true;
+        }
+        finally
+        {
+            Carregando = false;
+            StateHasChanged();
+        }
+    }
+
+    private void HandleKeyPress(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            _ = Pesquisar();
+        }
+    }
+
+    private void AplicarPaginacaoEFiltro()
+    {
+        TotalRegistros = ListaOriginal.Count;
+        TotalPaginas = Math.Max(1, (int)Math.Ceiling(TotalRegistros / (double)TamanhoPagina));
+
+        if (PaginaAtual > TotalPaginas)
+            PaginaAtual = TotalPaginas;
+
+        ListaRevalidacao = ListaOriginal
+            .Skip((PaginaAtual - 1) * TamanhoPagina)
+            .Take(TamanhoPagina)
+            .ToList();
+    }
+
+    private void MudarPagina(int pagina)
+    {
+        if (pagina < 1 || pagina > TotalPaginas) return;
+        PaginaAtual = pagina;
+        AplicarPaginacaoEFiltro();
+        StateHasChanged();
+    }
+
+    #endregion
+
+    #region CRUD - Inserir / Editar
+
+    private void AbrirFormNovo()
+    {
+        Editando = false;
+        EditandoId = null;
+        FormModel = new RevalidacaoModel
+        {
+            DataVigenciaInicio = DateTime.Now,
+            DataVigenciaFim = DateTime.Now.AddYears(1)
+        };
+        ShowFormModal = true;
+    }
+
+    private void AbrirFormEdicao(RevalidacaoModel item)
+    {
+        Editando = true;
+        EditandoId = item.Id;
+        FormModel = new RevalidacaoModel
+        {
+            Id = item.Id,
+            CPf = item.CPf,
+            NumeroProposta = item.NumeroProposta,
+            Produto = item.Produto,
+            Garantia = item.Garantia,
+            PercentualGarantia = item.PercentualGarantia,
+            DataVigenciaInicio = item.DataVigenciaInicio,
+            DataVigenciaFim = item.DataVigenciaFim,
+            Status = item.Status,
+            Observacao = item.Observacao,
+            DataCadastro = item.DataCadastro
+        };
+        ShowFormModal = true;
+    }
+
+    private async Task SalvarRegistro()
+    {
+        try
+        {
+            // Define o usuário logado
+            if (userService.Usuario != null)
+            {
+                FormModel.UsuarioModelUsuarioID = userService.Usuario.UsuarioID;
+            }
+
+            if (Editando && EditandoId.HasValue)
+            {
+                FormModel.Id = EditandoId.Value;
+                FormModel.DataAlteracao = DateTime.Now;
+                await RevalidacaoService.Atualizar(FormModel);
+            }
+            else
+            {
+                FormModel.DataCadastro = DateTime.Now;
+                await RevalidacaoService.Inserir(FormModel);
+            }
+
+            ShowFormModal = false;
+            await CarregarDados();
+        }
+        catch (Exception ex)
+        {
+            MensagemConfirmacao = $"Erro ao salvar: {ex.Message}";
+            ShowConfirmModal = true;
+        }
+    }
+
+    private void FecharFormModal()
+    {
+        ShowFormModal = false;
+        FormModel = new();
+        Editando = false;
+        EditandoId = null;
+    }
+
+    #endregion
+
+    #region CRUD - Excluir
+
+    private void ConfirmarExclusao(long id)
+    {
+        MensagemConfirmacao = "Deseja realmente excluir este registro?";
+        AcaoConfirmacao = async () =>
+        {
+            await RevalidacaoService.Excluir(id);
+            ShowConfirmModal = false;
+            await CarregarDados();
+        };
+        ShowConfirmModal = true;
+    }
+
+    private void ConfirmarExclusaoEmLote()
+    {
+        if (!ListaSelecionados.Any()) return;
+
+        MensagemConfirmacao = $"Deseja realmente excluir {ListaSelecionados.Count} registro(s)?";
+        AcaoConfirmacao = async () =>
+        {
+            await RevalidacaoService.ExcluirEmLote(ListaSelecionados.ToList());
+            ListaSelecionados.Clear();
+            SelecionarTodos = false;
+            ShowConfirmModal = false;
+            await CarregarDados();
+        };
+        ShowConfirmModal = true;
+    }
+
+    private async Task ConfirmarAcao()
+    {
+        if (AcaoConfirmacao != null)
+        {
+            await AcaoConfirmacao();
+            AcaoConfirmacao = null;
+        }
+    }
+
+    private void AlternarSelecao(long id, bool selecionado)
+    {
+        if (selecionado)
+            ListaSelecionados.Add(id);
+        else
+            ListaSelecionados.Remove(id);
+    }
+
+    private void AlternarSelecaoTodos()
+    {
+        if (SelecionarTodos)
+        {
+            ListaSelecionados = new HashSet<long>(ListaRevalidacao.Select(x => x.Id));
+        }
+        else
+        {
+            ListaSelecionados.Clear();
+        }
+    }
+
+    #endregion
+
+    #region Detalhes
+
+    private void AbrirDetalhe(RevalidacaoModel item)
+    {
+        DetalheSelecionado = item;
+        ShowDetailModal = true;
+    }
+
+    #endregion
+
+    #region WebScraping
+
+    /// <summary>
+    /// Consulta a proposta via WebScraping diretamente do formulário de cadastro/edição.
+    /// Preenche automaticamente os campos CPF, Produto, Garantia e PercentualGarantia.
+    /// </summary>
+    private async Task ConsultarPropostaWebScraping()
+    {
+        if (string.IsNullOrWhiteSpace(FormModel.NumeroProposta))
+        {
+            MensagemConfirmacao = "Digite o número da proposta primeiro.";
+            ShowConfirmModal = true;
+            return;
+        }
+
+        WebScrapingExecutando = true;
+        StateHasChanged();
+
+        try
+        {
+            using var automacao = new WebViewAutomacaoService();
+
+            await automacao.ExecutarAutomacaoAsync(async (instancia) =>
+            {
+                await InvokeAsync(StateHasChanged);
+
+                // 1. Navegar para o site com autenticação Windows/Basic (popup nativo)
+                string urlSite = "https://exemplo.com.br/login"; // ALTERAR PARA URL REAL
+                await instancia.LoginComAutenticacaoWindowsAsync(
+                    url: urlSite,
+                    usuario: "usuario",   // ALTERAR PARA USUÁRIO REAL
+                    senha: "senha",       // ALTERAR PARA SENHA REAL
+                    timeoutSegundos: 30);
+
+                // 2. Navegar para consulta (SUBSTITUIR PELA URL REAL)
+                // string urlConsulta = $"https://exemplo.com.br/consulta?proposta={FormModel.NumeroProposta}";
+                // await instancia.NavegarAsync(urlConsulta);
+                // await instancia.AguardarElementoAsync("#resultado-consulta");
+
+                // 4. Capturar dados (SUBSTITUIR PELOS SELETORES REAIS)
+                // var cpf = await instancia.CapturarTextoPorIdAsync("cpf-cliente") ?? "";
+                // var produto = await instancia.CapturarTextoPorSeletorAsync(".nome-produto") ?? "";
+                // var garantia = await instancia.CapturarTextoPorSeletorAsync(".tipo-garantia") ?? "";
+                // var percentualStr = await instancia.CapturarTextoPorSeletorAsync(".percentual-garantia") ?? "0";
+
+                // SIMULAÇÃO: preenche dados de exemplo (remover quando implementar os seletores reais)
+                var cpf = "123.456.789-00";
+                var produto = "Produto Exemplo";
+                var garantia = "Garantia Exemplo";
+                var percentualStr = "0.05";
+
+                // 5. Atualizar o FormModel com os dados capturados
+                await InvokeAsync(() =>
+                {
+                    FormModel.CPf = cpf;
+                    FormModel.Produto = produto;
+                    FormModel.Garantia = garantia;
+                    if (decimal.TryParse(percentualStr.Replace("%", "").Replace(",", "."),
+                        System.Globalization.NumberStyles.Any,
+                        System.Globalization.CultureInfo.InvariantCulture, out var perc))
+                    {
+                        FormModel.PercentualGarantia = perc;
+                    }
+                    StateHasChanged();
+                });
+            });
+        }
+        catch (Exception ex)
+        {
+            MensagemConfirmacao = $"Erro no WebScraping: {ex.Message}";
+            ShowConfirmModal = true;
+        }
+        finally
+        {
+            WebScrapingExecutando = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void AbrirWebScraping(string numeroProposta)
+    {
+        if (string.IsNullOrWhiteSpace(numeroProposta))
+        {
+            MensagemConfirmacao = "Este registro não possui número de proposta.";
+            ShowConfirmModal = true;
+            return;
+        }
+
+        WebScrapingProposta = numeroProposta;
+        WebScrapingLog = "";
+        WebScrapingResultado = "";
+        WebScrapingUsuario = "";
+        WebScrapingSenha = "";
+        WebScrapingExecutando = false;
+        ShowWebScrapingModal = true;
+    }
+
+    private async Task IniciarWebScraping()
+    {
+        if (string.IsNullOrWhiteSpace(WebScrapingUsuario) || string.IsNullOrWhiteSpace(WebScrapingSenha))
+        {
+            WebScrapingLog += "[ERRO] Usuário e senha são obrigatórios.\n";
+            return;
+        }
+
+        WebScrapingExecutando = true;
+        WebScrapingLog = "";
+        WebScrapingResultado = "";
+        StateHasChanged();
+
+        try
+        {
+            // Cria uma instância do serviço de automação
+            using var automacao = new WebViewAutomacaoService();
+
+            await automacao.ExecutarAutomacaoAsync(async (instancia) =>
+            {
+                WebScrapingLog += "[INFO] Inicializando WebView2...\n";
+                await InvokeAsync(StateHasChanged);
+
+                // 1. Navegar para o site com autenticação Windows/Basic (popup nativo)
+                string urlSite = "https://exemplo.com.br/login"; // ALTERAR PARA URL REAL
+                WebScrapingLog += $"[INFO] Navegando para {urlSite} com autenticação Windows...\n";
+                await InvokeAsync(StateHasChanged);
+
+                await instancia.LoginComAutenticacaoWindowsAsync(
+                    url: urlSite,
+                    usuario: WebScrapingUsuario,
+                    senha: WebScrapingSenha,
+                    timeoutSegundos: 30);
+
+                WebScrapingLog += "[INFO] Login realizado com sucesso.\n";
+                await InvokeAsync(StateHasChanged);
+
+                // 3. Navegar para a página de consulta
+                string urlConsulta = $"https://exemplo.com.br/consulta?proposta={WebScrapingProposta}"; // ALTERAR
+                WebScrapingLog += $"[INFO] Navegando para consulta da proposta {WebScrapingProposta}...\n";
+                await InvokeAsync(StateHasChanged);
+
+                await instancia.NavegarAsync(urlConsulta);
+
+                // 4. Aguardar elementos carregarem
+                await instancia.AguardarElementoAsync("#resultado-consulta"); // ALTERAR para seletor real
+                WebScrapingLog += "[INFO] Resultado carregado.\n";
+                await InvokeAsync(StateHasChanged);
+
+                // 5. Capturar dados - EXEMPLOS de como usar os métodos de captura
+                WebScrapingLog += "[INFO] Capturando dados...\n";
+
+                // Capturar por ID
+                var textoPorId = await instancia.CapturarTextoPorIdAsync("nome-cliente");
+                WebScrapingLog += $"  - Nome (por ID): {textoPorId}\n";
+
+                // Capturar por seletor CSS
+                var textoPorSeletor = await instancia.CapturarTextoPorSeletorAsync(".valor-proposta");
+                WebScrapingLog += $"  - Valor (por seletor): {textoPorSeletor}\n";
+
+                // Capturar innerHTML
+                var html = await instancia.CapturarHtmlPorSeletorAsync("#detalhes-proposta");
+                WebScrapingLog += $"  - HTML detalhes: {html?.Substring(0, Math.Min(200, html?.Length ?? 0))}...\n";
+
+                // Capturar múltiplos elementos
+                var listaTextos = await instancia.CapturarTextosAsync(".item-tabela");
+                WebScrapingLog += $"  - Itens encontrados: {listaTextos.Count}\n";
+
+                // Capturar valor de input
+                var valorInput = await instancia.CapturarValorInputAsync("#input-processo");
+                WebScrapingLog += $"  - Valor input: {valorInput}\n";
+
+                // Capturar atributo
+                var href = await instancia.CapturarAtributoAsync("a.link-download", "href");
+                WebScrapingLog += $"  - Link download: {href}\n";
+
+                // 6. Montar resultado
+                WebScrapingResultado = $"=== RESULTADO DA CONSULTA - Proposta {WebScrapingProposta} ===\n\n" +
+                    $"Cliente: {textoPorId}\n" +
+                    $"Valor: {textoPorSeletor}\n" +
+                    $"Itens encontrados: {listaTextos.Count}\n" +
+                    $"URL atual: {await instancia.ObterUrlAtualAsync()}\n" +
+                    $"Título: {await instancia.ObterTituloPaginaAsync()}\n";
+
+                WebScrapingLog += "[INFO] Captura concluída com sucesso!\n";
+                await InvokeAsync(StateHasChanged);
+
+            }, pastaDados: null);
+
+        }
+        catch (TimeoutException tex)
+        {
+            WebScrapingLog += $"[TIMEOUT] {tex.Message}\n";
+            WebScrapingResultado = $"Erro de timeout: {tex.Message}";
+        }
+        catch (Exception ex)
+        {
+            WebScrapingLog += $"[ERRO] {ex.Message}\n";
+            WebScrapingResultado = $"Erro: {ex.Message}";
+        }
+        finally
+        {
+            WebScrapingExecutando = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void FecharWebScrapingModal()
+    {
+        ShowWebScrapingModal = false;
+        WebScrapingProposta = "";
+        WebScrapingLog = "";
+        WebScrapingResultado = "";
+        WebScrapingExecutando = false;
+    }
+
+    #endregion
+
+    #region WebScraping Multi-Thread (Exemplo)
+
+    /// <summary>
+    /// Exemplo de como executar múltiplas automações em paralelo.
+    /// Útil para processar várias propostas simultaneamente.
+    /// </summary>
+    private async Task ExecutarWebScrapingEmParalelo(List<string> propostas)
+    {
+        using var automacao = new WebViewAutomacaoService();
+        var acoes = new List<Func<WebViewInstance, Task>>();
+
+        foreach (var proposta in propostas)
+        {
+            acoes.Add(async (instancia) =>
+            {
+                // Cada thread terá sua própria instância de WebView2
+                // Login com autenticação Windows/Basic (popup nativo)
+                await instancia.LoginComAutenticacaoWindowsAsync(
+                    "https://exemplo.com.br/login",
+                    "usuario",   // ALTERAR PARA USUÁRIO REAL
+                    "senha",     // ALTERAR PARA SENHA REAL
+                    timeoutSegundos: 30);
+
+                await instancia.NavegarAsync($"https://exemplo.com.br/consulta?proposta={proposta}");
+
+                await instancia.AguardarElementoAsync("#resultado-consulta");
+
+                var resultado = await instancia.CapturarTextoPorSeletorAsync(".resultado-valor");
+                var html = await instancia.CapturarHtmlPorIdAsync("detalhes");
+            });
+        }
+
+        // Executa todas as automações em paralelo (máx 5 por vez)
+        await automacao.ExecutarAutomacoesEmParaleloAsync(acoes, maxConcorrencia: 5);
+    }
+
+    #endregion
+
+    #region Utilitários
+
+    private string ObterBadgeStatus(string status)
+    {
+        return status switch
+        {
+            "Pendente" => "bg-warning text-dark",
+            "Processado" => "bg-success",
+            "Erro" => "bg-danger",
+            _ => "bg-secondary"
+        };
+    }
+
+    #endregion
+
+    #region MainFrame (Legado)
+
+    private void CloseModal()
+    {
+        IsVisibleModalMainFrame = false;
+        StateHasChanged();
+    }
+
+    private void OpenModal()
+    {
+        IsVisibleModalMainFrame = true;
+        StateHasChanged();
+    }
+
+    private void AbrirModalImportacaoArquivo()
+    {
+        selectedFile = null;
+        resultadoImportacao = "";
+        IsVisibleModalImportacao = true;
+    }
+
+    #endregion
+}

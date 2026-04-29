@@ -1,0 +1,21 @@
+@using Microsoft.AspNetCore.Components.Authorization
+<Router AppAssembly="@typeof(Routes).Assembly">
+	<Found Context="routeData">
+		<AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(Shared.MainLayout)">
+			<NotAuthorized>
+				@if(context.User.Identity?.IsAuthenticated ?? false)
+				{
+					<p> Você não tem permissao para acessar esta pagina</p>
+				}
+				else
+				{
+					<p> Voce precisa faze rlogin para acessar esta pagina</p>
+				}
+
+			</NotAuthorized>
+		</AuthorizeRouteView>
+	</Found>
+	<NotFound>
+		<p>Desculpe , não há nada aqui</p>
+	</NotFound>
+</Router>

@@ -1,0 +1,20 @@
+C:\Users\m581351\.dotnet\tools\dotnet-ef migrations add MigracaoInicio
+$env:ASPNETCORE_ENVIROMENT="Stagin"; 
+
+dotnet tool install --global dotnet-ef --add-source .
+
+C:\Users\m593352\.dotnet\tools\dotnet-ef migrations add MigracaoInicio
+C:\Users\m595766\.dotnet\tools\dotnet-ef migrations add MigracaoInicio
+
+// executar o migration
+C:\Users\m581351\.dotnet\tools\dotnet-ef database update
+C:\Users\m595766\.dotnet\tools\dotnet-ef database update
+
+
+//remove migrations
+ C:\Users\m581351\.dotnet\tools\dotnet-ef migrations remove
+ C:\Users\m595766\.dotnet\tools\dotnet-ef migrations remove
+
+
+
+ i328685 thais

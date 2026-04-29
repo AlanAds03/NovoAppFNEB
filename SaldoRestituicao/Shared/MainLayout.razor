@@ -1,0 +1,60 @@
+@inherits LayoutComponentBase
+
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Reflection
+@using System.Windows
+@inject IVersaoService VersaoService;
+@inject IJSRuntime JS;
+@inject ThemeService ThemeService;
+
+<div class="page" data-theme="@ThemeService.CurrentTheme">
+    <div class="sidebar">
+        <NavMenu></NavMenu>
+    </div>
+    <CascadingAuthenticationState>
+        <div class="main">
+            @* <div class="top-row px-3">
+                <a href="https://www.google.com.br" target="_blank"> Sobre</a>
+            </div> *@
+            <div class="content px-4">
+                @Body
+            </div>
+        </div>
+    </CascadingAuthenticationState>
+    <ErrorBoundary>
+        <ChildContent>
+        </ChildContent>
+        <ErrorContent Context="ex">
+            <div class="alert alert-danger" role="alert">
+                <h4>Ops! Ocorreu um erro inesperado</h4>
+            </div>
+            <p>Detalhe do Erro : @ex.Message</p>
+        </ErrorContent>
+    </ErrorBoundary>
+</div>
+@code {
+    // validar a vers�o do APp
+
+    protected async override Task OnInitializedAsync()
+    {
+        await ThemeService.Inicializar();
+        ThemeService.OnThemeChanged += StateHasChanged;
+
+        string versaoApp = Assembly.GetExecutingAssembly().GetName().Version.ToString();
+        var versaoBanco = VersaoService.ObterVersaoApp(versaoApp);
+
+        if (versaoBanco == null || versaoBanco.Obsoleta)
+        {
+            await JS.InvokeVoidAsync("alert", "Vers�o do App desatualizada");
+            Application.Current.Dispatcher.Invoke(() =>
+            {
+                Application.Current.Shutdown();
+            });
+        }
+    }
+
+    public void Dispose()
+    {
+        ThemeService.OnThemeChanged -= StateHasChanged;
+    }
+}
